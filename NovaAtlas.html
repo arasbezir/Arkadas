@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang='tr'>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1, viewport-fit=cover'>
+<meta name='theme-color' content='#0e1116'>
+<title>Nova vs Atlas</title>
+<style>
+:root{--bg:#0e1116;--card:#171b22;--line:#262c36;--text:#e8ecf1;--mute:#8b95a5;--acc:#4c8dff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+[hidden]{display:none!important}
+.screen{height:100dvh;display:flex;flex-direction:column}
+.wrap{margin:auto;width:100%;max-width:440px;padding:24px}
+h1{font-size:28px;margin:0 0 6px;letter-spacing:-.5px}
+.mute{color:var(--mute);margin:0 0 24px}
+.card{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:12px;color:inherit;font:inherit}
+.card b{font-size:20px;display:block;margin:8px 0 2px}
+.card small{color:var(--mute);font-size:15px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%}
+header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;padding-top:max(12px,env(safe-area-inset-top));border-bottom:1px solid var(--line)}
+header b{display:block;font-size:18px}
+header small{color:var(--mute)}
+header button{background:none;border:0;color:var(--text);font-size:26px;padding:4px 10px}
+#log{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+.m{max-width:85%;padding:10px 13px;border-radius:16px;white-space:pre-wrap;word-wrap:break-word}
+.u{align-self:flex-end;background:var(--acc);color:#0b0f14;border-bottom-right-radius:4px}
+.a{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:4px}
+.s{align-self:center;color:var(--mute);font-size:14px;text-align:center}
+.err{color:#ff8a80}
+.m a{color:var(--acc);font-weight:600}
+form{display:flex;gap:8px;padding:10px 12px;padding-bottom:max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+input{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:11px 16px;color:var(--text);font:inherit}
+form button{border:0;border-radius:22px;padding:0 18px;font:inherit;font-weight:600;background:var(--acc);color:#0b0f14}
+form #mic{background:var(--card);border:1px solid var(--line);color:var(--text);width:46px;padding:0}
+form #mic.on{background:#ff5252;border-color:#ff5252}
+#sheet{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end}
+.panel{width:100%;background:var(--card);border-radius:20px 20px 0 0;padding:18px;display:flex;flex-direction:column;gap:10px;max-height:80dvh;overflow:auto}
+.panel button{background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:12px;padding:13px;font:inherit}
+.panel .btn{background:var(--acc);color:#0b0f14;border:0;font-weight:600}
+.panel .danger{color:#ff8a80}
+.panel label{color:var(--mute);font-size:14px}
+.panel input{border-radius:12px}
+.note{padding:8px 0;border-bottom:1px solid var(--line)}
+</style>
+</head>
+<body>
+
+<main id='pick' class='screen'>
+ <div class='wrap'>
+  <h1>Nova vs Atlas</h1>
+  <p class='mute'>İkisinden birini seç. Birini seçince diğeri kilitlenir.</p>
+  <button class='card' data-who='atlas'><span class='dot' style='background:#4c8dff'></span><b>Atlas</b><small>Baştan bilgili. Kod, bilim, günlük hayat, her konuyu bilir.</small></button>
+  <button class='card' data-who='nova'><span class='dot' style='background:#f5a524'></span><b>Nova</b><small>Hiçbir şey bilmez. Sadece sen öğrettikçe öğrenir.</small></button>
+ </div>
+</main>
+
+<main id='chat' class='screen' hidden>
+ <header>
+  <div><b id='hname'></b><small id='hsub'></small></div>
+  <button id='menuBtn' aria-label='Menü'>&#8943;</button>
+ </header>
+ <div id='log'></div>
+ <form id='form'>
+  <button type='button' id='mic' aria-label='Konuş'>&#127908;</button>
+  <input id='inp' placeholder='Yaz veya konuş' autocomplete='off'>
+  <button id='send'>Gönder</button>
+ </form>
+</main>
+
+<div id='sheet' hidden><div class='panel' id='panel'></div></div>
+
+<script>
+var $=function(s){return document.querySelector(s)};
+var store={
+ get:function(k,d){try{var v=localStorage.getItem(k);return v===null?d:JSON.parse(v)}catch(e){return d}},
+ set:function(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+};
+
+var P={
+ atlas:{name:'Atlas',sub:'Her şeyi bilir',acc:'#4c8dff',
+  hi:'Ben Atlas. Kod, bilim, günlük hayat, ne istersen sor.',
+  sys:'Sen Atlas adında çok bilgili bir yapay zekasın. Kod, bilim ve günlük hayat dahil her konuda net ve doğru cevap ver. Türkçe, kısa ve samimi konuş. Bilmediğin şeyi uydurma.'},
+ nova:{name:'Nova',sub:'Sıfırdan öğrenir',acc:'#f5a524',
+  hi:'Merhaba! Ben Nova. Henüz hiçbir şey bilmiyorum. Bana bir şey öğret.',
+  sys:'Sen Nova adında yeni doğmuş bir yapay zekasın. Hiçbir şey bilmiyorsun; dünyayı sadece kullanıcının sana öğrettikleriyle tanıyorsun. Aşağıdaki Defterim dışında bildiğin bir şey yokmuş gibi davran. Meraklı ol, soru sor, öğrendiğin şeyi kendi cümlenle tekrar et. Defterde olmayan bir şey sorulursa bilmediğini söyle ve öğretmesini iste. Türkçe, kısa ve samimi konuş.'}
+};
+
+var busy=false;
+
+function h(tag,props){
+ var e=document.createElement(tag);
+ Object.assign(e,props||{});
+ for(var i=2;i<arguments.length;i++)e.append(arguments[i]);
+ return e;
+}
+function add(cls,text){
+ var e=h('div',{className:'m '+cls,textContent:text});
+ $('#log').append(e);
+ e.scrollIntoView({block:'end'});
+ return e;
+}
+
+function openChat(who){
+ var p=P[who];
+ document.documentElement.style.setProperty('--acc',p.acc);
+ $('#pick').hidden=true;
+ $('#chat').hidden=false;
+ $('#hname').textContent=p.name;
+ $('#hsub').textContent=p.sub+' · diğeri kilitli';
+ $('#log').replaceChildren();
+ var hist=store.get('hist_'+who,[]);
+ if(!hist.length)add('a',p.hi);
+ hist.forEach(function(m){add(m.r==='u'?'u':'a',m.t)});
+ if(!store.get('key',''))add('s','Başlamak için sağ üstteki ⋯ menüsünden Ayarlar kısmına API anahtarını gir.');
+}
+
+async function askAI(who){
+ var key=store.get('key','');
+ if(!key)throw new Error('Önce menüden Ayarlar kısmına API anahtarını gir.');
+ var model=store.get('model','gemini-2.0-flash');
+ var sys=P[who].sys;
+ if(who==='nova'){
+  var n=store.get('notes',[]);
+  sys+='\n\nDefterim:\n'+(n.length?n.map(function(x){return '- '+x}).join('\n'):'(boş)');
+ }
+ var hs=store.get('hist_'+who,[]).slice(-20);
+ while(hs.length&&hs[0].r==='a')hs.shift();
+ var body={
+  systemInstruction:{parts:[{text:sys}]},
+  contents:hs.map(function(m){return {role:m.r==='u'?'user':'model',parts:[{text:m.t}]}})
+ };
+ var url='https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent';
+ var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify(body)});
+ var j=await r.json();
+ if(!r.ok)throw new Error((j.error&&j.error.message)||('Hata '+r.status));
+ var parts=j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts;
+ var t=parts?parts.map(function(p){return p.text||''}).join(''):'';
+ return t||'(Boş cevap geldi, tekrar dene.)';
+}
+
+function command(t){
+ var s=t.toLocaleLowerCase('tr');
+ if(s.indexOf('youtube')>-1){
+  var skip=['gir','ara','arat','aç','bul','bak','ve','sonra','lütfen'];
+  var q=s.replace(/youtube[^ ]*/g,'').replace(/['’][^ ]*/g,'').replace(/[,.!?]/g,' ')
+   .split(' ').filter(function(w){return w&&skip.indexOf(w)<0}).join(' ');
+  return {
+   text:q?('YouTube aramasını hazırladım: '+q):'YouTube hazır.',
+   url:q?('https://www.youtube.com/results?search_query='+encodeURIComponent(q)):'https://www.youtube.com',
+   label:'YouTube\'da aç'
+  };
+ }
+ if(s.indexOf('ses')>-1&&/(aç|kıs|artır|arttır|azalt|kapat)/.test(s))
+  return {text:'Sesi değiştirmek web sayfasıyla olmuyor, bunun için Android uygulaması gerekiyor.'};
+ if(s.indexOf('bildirim')>-1)
+  return {text:'Bildirimleri okumak web sayfasıyla olmuyor, bunun için Android uygulaması gerekiyor.'};
+ return null;
+}
+
+function speak(t){
+ try{speechSynthesis.cancel();var u=new SpeechSynthesisUtterance(t);u.lang='tr-TR';speechSynthesis.speak(u)}catch(e){}
+}
+
+async function send(text,voice){
+ text=(text||'').trim();
+ if(!text||busy)return;
+ $('#inp').value='';
+ add('u',text);
+ var c=command(text);
+ if(c){
+  var e=add('a',c.text);
+  if(c.url)e.append(document.createElement('br'),h('a',{href:c.url,target:'_blank',rel:'noopener',textContent:c.label}));
+  if(voice)speak(c.text);
+  return;
+ }
+ var who=store.get('who');
+ var hist=store.get('hist_'+who,[]);
+ hist.push({r:'u',t:text});
+ if(who==='nova'&&text.slice(-1)!=='?'){
+  var n=store.get('notes',[]);
+  n.push(text);
+  store.set('notes',n.slice(-200));
+ }
+ store.set('hist_'+who,hist);
+ busy=true;
+ var el=add('a','…');
+ try{
+  var a=await askAI(who);
+  el.textContent=a;
+  hist.push({r:'a',t:a});
+  store.set('hist_'+who,hist.slice(-60));
+  if(voice)speak(a);
+ }catch(err){
+  el.textContent=err.message;
+  el.classList.add('err');
+  hist.pop();
+  store.set('hist_'+who,hist);
+ }
+ busy=false;
+}
+
+var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+$('#mic').onclick=function(){
+ if(!SR){add('s','Bu tarayıcı konuşmayı yazıya çevirmiyor. Chrome ile aç.');return}
+ var r=new SR();
+ var m=$('#mic');
+ r.lang='tr-TR';
+ r.interimResults=false;
+ r.onstart=function(){m.classList.add('on')};
+ r.onend=function(){m.classList.remove('on')};
+ r.onerror=function(e){add('s','Mikrofon hatası: '+e.error)};
+ r.onresult=function(e){send(e.results[0][0].transcript,true)};
+ r.start();
+};
+$('#form').onsubmit=function(e){e.preventDefault();send($('#inp').value,false)};
+
+function openSheet(nodes){
+ var p=$('#panel');
+ p.replaceChildren.apply(p,nodes);
+ $('#sheet').hidden=false;
+}
+$('#sheet').onclick=function(e){if(e.target.id==='sheet')$('#sheet').hidden=true};
+
+function settings(){
+ var key=h('input',{type:'password',value:store.get('key',''),placeholder:'API anahtarı'});
+ var model=h('input',{value:store.get('model','gemini-2.0-flash')});
+ openSheet([
+  h('label',{textContent:'Gemini API anahtarı (sadece bu telefonda saklanır)'}),key,
+  h('label',{textContent:'Model adı'}),model,
+  h('button',{className:'btn',textContent:'Kaydet',onclick:function(){
+   store.set('key',key.value.trim());
+   store.set('model',model.value.trim()||'gemini-2.0-flash');
+   $('#sheet').hidden=true;
+   add('s','Ayarlar kaydedildi.');
+  }})
+ ]);
+}
+
+function notebook(){
+ var n=store.get('notes',[]);
+ var items=n.length
+  ?n.slice().reverse().map(function(x){return h('div',{className:'note',textContent:x})})
+  :[h('div',{className:'note',textContent:'Defter boş. Nova henüz hiçbir şey öğrenmedi.'})];
+ openSheet([h('label',{textContent:'Nova bunları öğrendi ('+n.length+')'})].concat(items,[
+  h('button',{className:'danger',textContent:'Defteri sil',onclick:function(){
+   if(confirm('Nova öğrendiği her şeyi unutsun mu?')){
+    store.set('notes',[]);
+    store.set('hist_nova',[]);
+    $('#sheet').hidden=true;
+    openChat('nova');
+   }
+  }})
+ ]));
+}
+
+$('#menuBtn').onclick=function(){
+ var who=store.get('who');
+ var items=[h('button',{textContent:'Ayarlar',onclick:settings})];
+ if(who==='nova')items.push(h('button',{textContent:'Defterim ('+store.get('notes',[]).length+')',onclick:notebook}));
+ items.push(h('button',{className:'danger',textContent:'Seçimi sıfırla',onclick:function(){
+  if(confirm('Seçimi sıfırlarsan diğer yapay zekanın kilidi açılır. Emin misin?')){
+   store.set('who',null);
+   location.reload();
+  }
+ }}));
+ openSheet(items);
+};
+
+document.querySelectorAll('.card').forEach(function(b){
+ b.onclick=function(){store.set('who',b.dataset.who);openChat(b.dataset.who)};
+});
+
+var saved=store.get('who',null);
+if(saved)openChat(saved);
+</script>
+</body>
+</html>
