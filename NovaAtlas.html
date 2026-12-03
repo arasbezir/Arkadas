@@ -78,6 +78,8 @@ var store={
  set:function(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
 };
 
+var DEF='gemini-3.5-flash';
+
 var P={
  atlas:{name:'Atlas',sub:'Her şeyi bilir',acc:'#4c8dff',
   hi:'Ben Atlas. Kod, bilim, günlük hayat, ne istersen sor.',
@@ -102,6 +104,12 @@ function add(cls,text){
  return e;
 }
 
+function getModel(){
+ var m=store.get('model',DEF);
+ if(!m||m==='gemini-2.0-flash'){m=DEF;store.set('model',DEF)}
+ return m;
+}
+
 function openChat(who){
  var p=P[who];
  document.documentElement.style.setProperty('--acc',p.acc);
@@ -116,10 +124,10 @@ function openChat(who){
  if(!store.get('key',''))add('s','Başlamak için sağ üstteki ⋯ menüsünden Ayarlar kısmına API anahtarını gir.');
 }
 
-async function askAI(who){
+async function askAI(who,onWait){
  var key=store.get('key','');
  if(!key)throw new Error('Önce menüden Ayarlar kısmına API anahtarını gir.');
- var model=store.get('model','gemini-2.0-flash');
+ var model=getModel();
  var sys=P[who].sys;
  if(who==='nova'){
   var n=store.get('notes',[]);
@@ -132,9 +140,19 @@ async function askAI(who){
   contents:hs.map(function(m){return {role:m.r==='u'?'user':'model',parts:[{text:m.t}]}})
  };
  var url='https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent';
- var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify(body)});
- var j=await r.json();
- if(!r.ok)throw new Error((j.error&&j.error.message)||('Hata '+r.status));
+ var r,j;
+ for(var i=0;i<4;i++){
+  r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify(body)});
+  j=await r.json();
+  if(r.ok||(r.status!==429&&r.status!==503))break;
+  if(onWait)onWait('Yoğunluk var, tekrar deniyorum ('+(i+1)+'/3)…');
+  await new Promise(function(ok){setTimeout(ok,2000*(i+1))});
+ }
+ if(!r.ok){
+  var msg=(j.error&&j.error.message)||('Hata '+r.status);
+  if(r.status===404)msg+='\n\nModel adı yanlış ya da kapatılmış olabilir. Menüden Ayarlar, Model adı kısmına gemini-flash-latest yaz.';
+  throw new Error(msg);
+ }
  var parts=j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts;
  var t=parts?parts.map(function(p){return p.text||''}).join(''):'';
  return t||'(Boş cevap geldi, tekrar dene.)';
@@ -187,7 +205,7 @@ async function send(text,voice){
  busy=true;
  var el=add('a','…');
  try{
-  var a=await askAI(who);
+  var a=await askAI(who,function(m){el.textContent=m});
   el.textContent=a;
   hist.push({r:'a',t:a});
   store.set('hist_'+who,hist.slice(-60));
@@ -225,13 +243,13 @@ $('#sheet').onclick=function(e){if(e.target.id==='sheet')$('#sheet').hidden=true
 
 function settings(){
  var key=h('input',{type:'password',value:store.get('key',''),placeholder:'API anahtarı'});
- var model=h('input',{value:store.get('model','gemini-2.0-flash')});
+ var model=h('input',{value:getModel()});
  openSheet([
   h('label',{textContent:'Gemini API anahtarı (sadece bu telefonda saklanır)'}),key,
-  h('label',{textContent:'Model adı'}),model,
+  h('label',{textContent:'Model adı (boşluksuz, küçük harf, tireli)'}),model,
   h('button',{className:'btn',textContent:'Kaydet',onclick:function(){
    store.set('key',key.value.trim());
-   store.set('model',model.value.trim()||'gemini-2.0-flash');
+   store.set('model',model.value.trim().toLowerCase().replace(/ /g,'-')||DEF);
    $('#sheet').hidden=true;
    add('s','Ayarlar kaydedildi.');
   }})
